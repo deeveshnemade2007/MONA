@@ -148,7 +148,7 @@ else if(a=='dsave')saveDump();
 else if(a=='conv'){const pre={title:rec.title,desc:rec.body};openForm(m,null,pre)}
 else if(a=='exp'){const u=URL.createObjectURL(new Blob([JSON.stringify({settings:ST,...S},null,2)],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download='mona-backup.json';l.click();URL.revokeObjectURL(u)}else if(a=='out'){await sb.auth.signOut();location.reload()}
 else if(a=='erase')confirmDel('Erase ALL MONA records?',async()=>{await Promise.all(COLS.flatMap(c=>(S[c]||[]).map(r=>col(c).doc(r.id).delete())))})});
-document.addEventListener('submit',async e=>{if(e.target.id!='frm')return;e.preventDefault();const ok=$('#ok');ok.disabled=true;try{const er=await FH(new FormData(e.target));if(er){$('#err').textContent=er;ok.disabled=false}else{$('#dlg').close();render()}}catch(x){$('#err').textContent='Something went wrong. Please try again.';ok.disabled=false}});
+document.addEventListener('submit',async e=>{if(e.target.id!='frm')return;e.preventDefault();const ok=$('#ok');ok.disabled=true;try{const er=await FH(new FormData(e.target));if(er){$('#err').textContent=er;ok.disabled=false}else{$('#dlg').close();render()}}catch(x){console.error(x);$('#err').textContent=(x&&x.message)?x.message:'Something went wrong. Please try again.';ok.disabled=false}});
 document.addEventListener('change',e=>{const c=e.target.dataset.ch;if(c=='mon'&&e.target.value){MON=e.target.value;render()}else if(c=='prog'){const p=+e.target.value;patch('goals',e.target.dataset.id,{progress:p,done:p>=100})}});
 document.addEventListener('input',e=>{if(e.target.dataset.c)C[e.target.dataset.c]=e.target.value});
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)&&e.target.id=='cb')saveDump()});
