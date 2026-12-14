@@ -42,14 +42,30 @@ row:r=>`<div class="t">${r.pinned?ic('pin',14)+' ':''}${esc(r.title)}</div>${dsc
 x:r=>`<button class="ic" data-a="pin" data-id="${r.id}" aria-label="${r.pinned?'Unpin':'Pin'}" ${r.pinned?'style="color:var(--ac)"':''}>${ic('pin')}</button>`
 },
 
-dates:{n:'Important Dates',a:'Add Important Date',s:'Event',tabs:AT(r=>r.date>=today()),sort:(a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')),
-f:[
-{k:'title',l:'Event title',req:1},
-{k:'date',l:'Date',t:'date',req:1},
-{k:'time',l:'Time (optional)',t:'time'},
-{k:'desc',l:'Description (optional)',t:'ta',r:2}
-],
-row:r=>{const d=Math.round((new Date(r.date+'T00:00')-new Date(today()+'T00:00'))/864e5);return`<div class="t">${esc(r.title)}</div>${dsc(r)}<div class="meta">${chip(fmt(r.date)+(r.time?' · '+r.time:''))}${chip(d<0?'Completed':d==0?'Today':d==1?'Tomorrow':'In '+d+' days',d<0?'':'ok')}</div>`}
+dates:{
+    n:'Important Dates',
+    a:'Add Important Date',
+    s:'Event',
+    tabs:[
+        ['Upcoming',r=>r.date>=today()],
+        ['Past',r=>r.date<today()]
+    ],
+    sort:(a,b)=>(a.date+(a.time||'')).localeCompare(b.date+(b.time||'')),
+    f:[
+        {k:'title',l:'Event title',req:1},
+        {k:'date',l:'Date',t:'date',req:1},
+        {k:'time',l:'Time (optional)',t:'time'},
+        {k:'desc',l:'Description (optional)',t:'ta',r:2}
+    ],
+    row:r=>{
+        const d=Math.round((new Date(r.date+'T00:00')-new Date(today()+'T00:00'))/864e5);
+        return `<div class="t">${esc(r.title)}</div>
+        ${dsc(r)}
+        <div class="meta">
+            ${chip(fmt(r.date)+(r.time?' · '+r.time:''))}
+            ${chip(d<0?'Completed':d==0?'Today':d==1?'Tomorrow':'In '+d+' days',d<0?'':'ok')}
+        </div>`
+    }
 },
 
 goals:{n:'Goal Vault',a:'Add Goal',s:'Goal',tog:1,def:{done:false},tabs:[['All Goals',()=>1],['Active Goals',r=>!r.done],['Completed Goals',r=>r.done]],sort:(a,b)=>(b.created||'').localeCompare(a.created||''),
@@ -108,16 +124,62 @@ for(let d=1;d<=n;d++){const ds=`${CALM}-${pad(d)}`;c+=`<div ${ds==today()?'style
 return`<div class="hd"><button class="ib" data-a="calnav" data-i="-1" aria-label="Previous month">${ic('left')}</button><b>${new Date(y,mo-1,1).toLocaleString('en',{month:'long',year:'numeric'})}</b><button class="ib" data-a="calnav" data-i="1" aria-label="Next month">${ic('right')}</button></div><div class="cal">${c}</div>`}
 const curTab=()=>EV!='tx'&&EV!='commits'&&(S.etabs||[]).some(t=>t.id==EV)?EV:'';
 const sumHTML=(inc,ex,op)=>{const c=(l,v,col)=>`<div class="card"><span class="mu">${l}</span><b${col?` style="color:var(--${col})"`:''}>${inr(v)}</b></div>`;return`<div class="sum" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${c('Income',inc,'ok')}${c('Expenses',ex,'bad')}${op===undefined?c('Balance',inc-ex):c('This month balance',inc-ex)+c('Previous balance',op)+c('Combined balance',op+inc-ex)}</div>`};
+function paymentSummaryHTML(rows) {
+    const expenses = rows.filter(r => r.type === 'Expense');
+
+    const cash = expenses
+        .filter(r => String(r.method || '').toLowerCase() === 'cash')
+        .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+
+    const online = expenses
+        .filter(r => {
+            const method = String(r.method || '').toLowerCase();
+            return method && method !== 'cash';
+        })
+        .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+
+    return `
+        <div class="sum" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+            <div class="card">
+                <span class="mu">Online Expenses</span>
+                <b style="color:var(--ok)">${inr(online)}</b>
+            </div>
+            <div class="card">
+                <span class="mu">Cash Expenses</span>
+                <b style="color:var(--ac)">${inr(cash)}</b>
+            </div>
+        </div>
+    `;
+}
 function txHTML(){const sm=(a,t)=>a.filter(r=>r.type==t).reduce((s,r)=>s+r.amount,0),tb=curTab(),ts=(S.etabs||[]).slice().sort(M.etabs.sort);
 if(EV!='tx'&&EV!='commits'&&!tb)EV='tx';
 const bar=`<div class="tabs" role="tablist"><button role="tab" aria-selected="${EV=='tx'}" data-a="ev" data-m="tx">Transactions</button><button role="tab" aria-selected="${EV=='commits'}" data-a="ev" data-m="commits">Other</button>${ts.map(t=>`<button role="tab" aria-selected="${EV==t.id}" data-a="ev" data-m="${t.id}">${esc(t.name)}</button>`).join('')}<button data-a="addtab" style="border-style:dashed;color:var(--ac)">+ Add Tab</button></div>`;
 if(EV=='commits')return bar+listHTML('personal');
-if(tb){const it=(S.tx||[]).filter(r=>r.tab_id==tb);return bar+`<div class="hd"><h2 style="margin:0">${esc(ts.find(t=>t.id==tb).name)}</h2><button class="btn d" data-a="deltab" data-id="${tb}">Delete tab</button></div>`+sumHTML(sm(it,'Income'),sm(it,'Expense'))+listHTML('tx')}
+if(tb){
+    const it=(S.tx||[]).filter(r=>r.tab_id==tb);
+
+    return bar+
+    `<div class="hd">
+        <h2 style="margin:0">${esc(ts.find(t=>t.id==tb).name)}</h2>
+        <button class="btn d" data-a="deltab" data-id="${tb}">Delete tab</button>
+    </div>`+
+    sumHTML(sm(it,'Income'),sm(it,'Expense'))+
+    paymentSummaryHTML(it)+
+    listHTML('tx');
+}
 const mt=(S.tx||[]).filter(r=>!r.tab_id&&r.date.startsWith(MON)),pr=(S.tx||[]).filter(r=>!r.tab_id&&r.date<MON+'-01');
 const ms=[...Array(6)].map((_,i)=>{const d=new Date(MON+'-01T00:00');d.setMonth(d.getMonth()-5+i);return d.toLocaleDateString('en-CA').slice(0,7)}),dt=ms.map(m=>{const a=(S.tx||[]).filter(r=>!r.tab_id&&r.date.startsWith(m));return[m,sm(a,'Income'),sm(a,'Expense')]}),mx=Math.max(1,...dt.flatMap(x=>[x[1],x[2]]));
-return bar+`<div class="hd"><label>Month <input type="month" value="${MON}" data-ch="mon" style="padding:7px;border:1px solid var(--bd);border-radius:10px;background:var(--cd)"></label></div>`+sumHTML(sm(mt,'Income'),sm(mt,'Expense'),sm(pr,'Income')-sm(pr,'Expense'))+`<div class="card" style="margin-bottom:12px"><span class="mu">Income vs expense, last 6 months</span><div class="ch">${dt.map(x=>`<div><span><i title="Income ${inr(x[1])}" style="height:${x[1]/mx*100}%;background:var(--ok)"></i><i title="Expense ${inr(x[2])}" style="height:${x[2]/mx*100}%;background:var(--bad)"></i></span>${new Date(x[0]+'-01T00:00').toLocaleString('en',{month:'short'})}</div>`).join('')}</div></div>`+listHTML('tx')}
+return bar+
+`<div class="hd">
+    <label>Month
+        <input type="month" value="${MON}" data-ch="mon"
+        style="padding:7px;border:1px solid var(--bd);border-radius:10px;background:var(--cd)">
+    </label>
+</div>`+
+sumHTML(sm(mt,'Income'),sm(mt,'Expense'),sm(pr,'Income')-sm(pr,'Expense'))+
+paymentSummaryHTML(mt)+
 function page(){const key=R=='tx'&&EV=='commits'?'personal':R,m=M[key];
-return`<div class="hd"><h1>${M[R].n=='Transaction'?'Monthly Expenses':M[R].n}</h1><span style="display:flex;gap:8px">${R=='dates'?`<button class="btn g" data-a="calv">${CALV?'List view':'Calendar view'}</button>`:''}<button class="btn" data-a="add" data-m="${key}">${ic('plus')} ${m.a}</button></span></div>`+
+return`<div class="hd"><h1>${M[R].n=='Transaction'?'Monthly Expenses':M[R].n}</h1><span style="display:flex;gap:8px;flex-wrap:wrap">${R=='dates'?`<button class="btn g" data-a="calv">${CALV?'List view':'Calendar view'}</button>`:''}<button class="btn" data-a="add" data-m="${key}">${ic('plus')} ${m.a}</button></span></div>`+
 (R=='tx'?txHTML():R=='dumps'?`<div class="card cmp"><input id="ct" data-c="t" placeholder="Title" value="${esc(C.t)}" style="margin-bottom:8px"><textarea id="cb" data-c="b" placeholder="Write anything… (Ctrl+Enter to save)">${esc(C.b)}</textarea><div class="fa" style="margin-top:8px"><button class="btn" data-a="dsave">Save entry</button></div></div>`+listHTML('dumps'):listHTML(R))}
 function dash(){const a=k=>S[k]||[],mt=a('tx').filter(r=>!r.tab_id&&r.date.slice(0,7)<=today().slice(0,7)),bal=mt.reduce((s,r)=>s+(r.type=='Income'?r.amount:-r.amount),0),nx=a('dates').filter(r=>r.date>=today()).sort(M.dates.sort)[0],ag=a('goals').filter(r=>!r.done),pend=a('commits').reduce((s,r)=>s+Math.max(0,r.total-paid(r)),0);
 const cards=[['tasks','To-Do List',a('tasks').filter(r=>!r.done).length,'active tasks'],['tx','Monthly Expenses',inr(bal),'balance incl. carried forward'],['points','Important Points',a('points').length,'saved notes'],['dates','Important Dates',nx?fmt(nx.date):'—',nx?nx.title:'no upcoming events'],['shop','Shopping List',a('shop').filter(r=>!r.done).length,'items to buy'],['goals','Goal Vault',ag.length,'active goals'],['dumps','Brain Dump',a('dumps').length,'entries'],['watch','Watchlist',a('watch').filter(r=>!r.done).length,'to watch']];
@@ -183,4 +245,4 @@ sdoc().onSnapshot(sn=>{if(sn.exists)ST=sn.data();applyTheme();if(!$('#dlg').open
 setTimeout(()=>{if(!ready){ready=true;toast('Still connecting to your data…',1);render()}},10000);
 setInterval(()=>{if(ready&&!$('#dlg').open)render()},3e5);render()}
 (async()=>{const c=window.MONA_CONFIG||{};if(!c.url||!c.anonKey||/YOUR_/.test(c.url+c.anonKey)){$('#view').innerHTML='<div class="empty"><h2>Add your Supabase keys</h2><p>Edit config.js (see README.md).</p></div>';return}
-sb=window.supabase.createClient(c.url,c.anonKey);const{data:{session}}=await sb.auth.getSession();session?start(session):showAuth()})();
+sb=window.supabase.createClient(c.url,c.anonKey);const{data:{session}}=await sb.auth.getSession();session?start(session):showAuth()})();}
